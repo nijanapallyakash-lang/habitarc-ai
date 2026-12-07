@@ -1,0 +1,28 @@
+{% macro coach_card(note, compact=false) %}
+<div class="coach-body">
+  <h4 class="coach-headline">{{ note.headline }}</h4>
+  <p class="coach-insight">{{ note.insight }}</p>
+  {% if note.actions %}
+  <ol class="coach-actions">
+    {% for a in note.actions %}<li>{{ a }}</li>{% endfor %}
+  </ol>
+  {% endif %}
+  {% if note.encouragement %}<p class="coach-encourage">{{ note.encouragement }}</p>{% endif %}
+  <div class="coach-meta">
+    <span class="source-badge {{ note.source }}">{{ 'Llama-3.1 8B · Groq' if note.source == 'ai' else 'Offline coach' }}</span>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro ring(pct, size=96, stroke=9, label=None, sub=None) %}
+{% set r = (size - stroke) / 2 %}
+{% set c = 2 * 3.14159 * r %}
+<svg class="ring" width="{{ size }}" height="{{ size }}" viewBox="0 0 {{ size }} {{ size }}" role="img" aria-label="{{ pct }}% complete">
+  <circle cx="{{ size/2 }}" cy="{{ size/2 }}" r="{{ r }}" class="ring-track" stroke-width="{{ stroke }}" fill="none"/>
+  <circle cx="{{ size/2 }}" cy="{{ size/2 }}" r="{{ r }}" class="ring-fill" stroke-width="{{ stroke }}" fill="none"
+          stroke-dasharray="{{ c }}" stroke-dashoffset="{{ c * (1 - pct/100) }}" stroke-linecap="round"
+          transform="rotate(-90 {{ size/2 }} {{ size/2 }})"/>
+  <text x="50%" y="{{ '46%' if sub else '50%' }}" class="ring-label" dominant-baseline="middle" text-anchor="middle">{{ label or (pct ~ '%') }}</text>
+  {% if sub %}<text x="50%" y="66%" class="ring-sub" dominant-baseline="middle" text-anchor="middle">{{ sub }}</text>{% endif %}
+</svg>
+{% endmacro %}

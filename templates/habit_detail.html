@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "_macros.html" import coach_card, ring %}
+{% block title %}{{ habit.name }}{% endblock %}
+{% block content %}
+{% set moods = {1: 'Rough', 2: 'Low', 3: 'Okay', 4: 'Good', 5: 'Great'} %}
+
+<a class="back" href="{{ url_for('index') }}">&larr; Dashboard</a>
+
+<section class="hero detail-hero">
+  <div>
+    <p class="eyebrow"><span class="cat cat-{{ habit.category|lower }}">{{ habit.category }}</span> · target {{ habit.weekly_target }} day{{ 's' if habit.weekly_target != 1 }}/week</p>
+    <h1>{{ habit.name }}</h1>
+    {% if habit.description %}<p class="muted">{{ habit.description }}</p>{% endif %}
+  </div>
+  <div class="hero-ring">
+    {{ ring([100, (100 * m.this_week / m.weekly_target)|round|int]|min, 112, 10, m.this_week ~ '/' ~ m.weekly_target, 'this week') }}
+  </div>
+</section>
+
+<section class="stats">
+  <div class="stat"><span class="stat-label">Current streak</span><span class="stat-value accent">{{ m.current_streak }}<small> day{{ 's' if m.current_streak != 1 }}</small></span><span class="stat-sub">best {{ m.best_streak }} day{{ 's' if m.best_streak != 1 }}</span></div>
+  <div class="stat"><span class="stat-label">7-day rate</span><span class="stat-value">{{ m.rate_7d }}<small>%</small></span><span class="stat-sub">30-day {{ m.rate_30d }}%</span></div>
+  <div class="stat"><span class="stat-label">Total check-ins</span><span class="stat-value">{{ m.total }}</span><span class="stat-sub">over {{ m.days_tracked }} day{{ 's' if m.days_tracked != 1 }}</span></div>
+  <div class="stat"><span class="stat-label">Avg mood (14 days)</span><span class="stat-value">{{ m.avg_mood if m.avg_mood else '—' }}{% if m.avg_mood %}<small>/5</small>{% endif %}</span><span class="stat-sub">{{ moods[m.avg_mood|round|int] if m.avg_mood else 'log mood when checking in' }}</span></div>
+</section>
+
+<div class="layout">
+  <div class="main-col">
+    <section class="panel">
+      <div class="panel-head"><h2>{{ 'Today: done ✓' if m.done_today else 'Check in for today' }}</h2></div>
+      <form class="checkin-detail" action="{{ url_for('checkin', habit_id=habit.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ url_for('habit_detail', habit_id=habit.id) }}">
+        <fieldset class="mood">
+          <legend>How did it feel?</legend>
+          {% for v in range(1, 6) %}
+          <label><input type="radio" name="mood" value="{{ v }}"><span>{{ moods[v] }}</span></label>
+          {% endfor %}
+        </fieldset>
+        <div class="field full">
+          <label for="ci-notes">Note <span class="muted">(stays private, never sent to the AI)</span></label>
+          <input id="ci-notes" name="notes" maxlength="255" placeholder="What helped or got in the way?">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">{{ 'Update today\'s check-in' if m.done_today else 'Mark done today' }}</button>
+          {% if m.done_today %}
+          <button class="btn btn-ghost" type="submit" name="undo" value="1" formnovalidate>Undo today</button>
+          {% endif %}
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Last 12 weeks</h2><span class="muted small">each square is a day</span></div>
+      <div class="heatmap-wrap">
+        <div class="heatmap-days"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+        <div class="heatmap">
+          {% for week in grid %}
+          <div class="hm-col">
+            {% for cell in week %}
+              {% if cell is none %}<span class="hm future"></span>
+              {% else %}<span class="hm {{ 'on' if cell.done }}" title="{{ cell.date.strftime('%a %b ') ~ cell.date.day }}{{ ': done' if cell.done else '' }}"></span>{% endif %}
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>History</h2><span class="muted small">most recent 30</span></div>
+      {% if logs %}
+      <ul class="history">
+        {% for l in logs %}
+        <li>
+          <span class="h-date">{{ local_day(l.timestamp).strftime('%a, %b ') ~ local_day(l.timestamp).day }}</span>
+          <span class="h-note">{{ l.notes or '' }}</span>
+          {% if l.mood %}<span class="h-mood mood-{{ l.mood }}">{{ moods[l.mood] }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">No check-ins yet. Your first one starts the streak.</p>{% endif %}
+    </section>
+  </div>
+
+  <aside class="side">
+    <section class="panel coach-panel">
+      <div class="panel-head"><h2><span class="spark">&#10022;</span> AI coach</h2></div>
+      <form class="coach-ask" data-coach-form="{{ habit.id }}">
+        <label for="focus" class="small muted">What's getting in the way? (optional)</label>
+        <input id="focus" name="focus" maxlength="200" placeholder="e.g. too tired after work">
+        <button class="btn btn-primary" type="submit">Get coaching</button>
+      </form>
+      <div id="coach-{{ habit.id }}" class="coach-target">
+        {% if notes %}{{ coach_card(notes[0]) }}
+        {% else %}<p class="muted small">Ask for tailored advice based on your streak, consistency and mood.</p>{% endif %}
+      </div>
+      {% if notes|length > 1 %}
+      <details class="past-coaching">
+        <summary>Earlier coaching ({{ notes|length - 1 }})</summary>
+        {% for n in notes[1:] %}<div class="past">{{ coach_card(n) }}</div>{% endfor %}
+      </details>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Edit habit</h2></div>
+      <form class="stack" action="{{ url_for('edit_habit', habit_id=habit.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="field"><label for="e-name">Name</label><input id="e-name" name="name" maxlength="120" value="{{ habit.name }}" required></div>
+        <div class="field"><label for="e-cat">Category</label>
+          <select id="e-cat" name="category">{% for c in categories %}<option {{ 'selected' if c == habit.category }}>{{ c }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="e-target">Days per week</label>
+          <select id="e-target" name="target_per_week">{% for n in range(7, 0, -1) %}<option value="{{ n }}" {{ 'selected' if n == habit.weekly_target }}>{{ n }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="e-desc">Why it matters</label><input id="e-desc" name="description" maxlength="255" value="{{ habit.description or '' }}"></div>
+        <button class="btn btn-primary" type="submit">Save changes</button>
+      </form>
+      <div class="danger-zone">
+        <form action="{{ url_for('archive_habit', habit_id=habit.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-ghost btn-small">Archive</button>
+        </form>
+        <form action="{{ url_for('delete_habit', habit_id=habit.id) }}" method="post" data-confirm="Delete “{{ habit.name }}” and all its check-ins? This can't be undone.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-danger btn-small">Delete</button>
+        </form>
+      </div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

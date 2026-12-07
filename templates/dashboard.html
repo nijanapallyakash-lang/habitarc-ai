@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% from "_macros.html" import coach_card, ring %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+
+{# ---------- Hero ---------- #}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Welcome back, {{ user.username }}</p>
+    <h1 data-hero-title>
+      {% if summary.total == 0 %}Let's build your first habit
+      {% elif summary.done_today == summary.total %}All done for today
+      {% else %}{{ summary.total - summary.done_today }} habit{{ 's' if summary.total - summary.done_today != 1 }} left today{% endif %}
+    </h1>
+    <p class="muted">Small, consistent actions compound. Check in as you go and ask your coach when you get stuck.</p>
+  </div>
+  <div class="hero-ring" data-ring>
+    {{ ring(summary.pct_today, 112, 10, summary.done_today ~ '/' ~ summary.total, 'today') }}
+  </div>
+</section>
+
+{# ---------- Stats ---------- #}
+<section class="stats">
+  <div class="stat">
+    <span class="stat-label">Completed today</span>
+    <span class="stat-value" data-stat="done">{{ summary.pct_today }}<small>%</small></span>
+    <span class="stat-sub" data-stat-sub>{{ summary.done_today }} of {{ summary.total }} habits</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Best active streak</span>
+    <span class="stat-value accent">{{ summary.best_active_streak }}<small> day{{ 's' if summary.best_active_streak != 1 }}</small></span>
+    <span class="stat-sub">{{ summary.best_streak_name or 'No streak yet' }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">7-day consistency</span>
+    <span class="stat-value">{{ summary.avg_rate_7d }}<small>%</small></span>
+    <span class="stat-sub">average across habits</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Total check-ins</span>
+    <span class="stat-value">{{ summary.total_checkins }}</span>
+    <span class="stat-sub">all time</span>
+  </div>
+</section>
+
+<div class="layout">
+  {# ---------- Habits ---------- #}
+  <section class="panel habits-panel">
+    <div class="panel-head">
+      <h2>Today's habits</h2>
+      <button class="btn btn-primary" data-toggle="#new-habit">+ New habit</button>
+    </div>
+
+    <form id="new-habit" class="new-habit {{ 'open' if summary.total == 0 }}" action="{{ url_for('add_habit') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field grow">
+        <label for="nh-name">Habit</label>
+        <input id="nh-name" name="name" maxlength="120" required placeholder="e.g. Morning jog, Read 10 pages">
+      </div>
+      <div class="field">
+        <label for="nh-cat">Category</label>
+        <select id="nh-cat" name="category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select>
+      </div>
+      <div class="field small">
+        <label for="nh-target">Days / week</label>
+        <select id="nh-target" name="target_per_week">{% for n in range(7, 0, -1) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+      </div>
+      <div class="field full">
+        <label for="nh-desc">Why it matters <span class="muted">(optional)</span></label>
+        <input id="nh-desc" name="description" maxlength="255" placeholder="e.g. More energy for afternoon classes">
+      </div>
+      <div class="form-actions full">
+        <button type="submit" class="btn btn-primary">Add habit</button>
+        <button type="button" class="btn btn-ghost" data-toggle="#new-habit">Cancel</button>
+      </div>
+    </form>
+
+    {% if metrics %}
+    <div class="filters" role="tablist">
+      <button class="chip active" data-filter="all">All <span>{{ metrics|length }}</span></button>
+      <button class="chip" data-filter="pending">To do <span>{{ summary.total - summary.done_today }}</span></button>
+      {% for cat, n in summary.categories %}<button class="chip" data-filter="{{ cat }}">{{ cat }} <span>{{ n }}</span></button>{% endfor %}
+    </div>
+    {% endif %}
+
+    <ul class="habit-list">
+      {% for m in metrics %}
+      <li class="habit {{ 'done' if m.done_today }}" data-habit="{{ m.id }}" data-category="{{ m.category }}">
+        <div class="habit-row">
+          <form class="check-form" action="{{ url_for('checkin', habit_id=m.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="undo" value="{{ '1' if m.done_today else '0' }}">
+            <button class="check" type="submit" aria-pressed="{{ 'true' if m.done_today else 'false' }}"
+                    aria-label="{{ 'Undo today\'s check-in for' if m.done_today else 'Mark done:' }} {{ m.name }}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+
+          <div class="habit-main">
+            <a class="habit-name" href="{{ url_for('habit_detail', habit_id=m.id) }}">{{ m.name }}</a>
+            <div class="habit-meta">
+              <span class="cat cat-{{ m.category|lower }}">{{ m.category }}</span>
+              <span class="streak {{ 'hot' if m.current_streak >= 3 }}" title="Current streak (best {{ m.best_streak }})">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 5.5 5 11a5 5 0 0 1-10 0c0-2.5 1.2-4 2.5-5 .2 1.8 1 2.8 2 3 0-3-.5-6 .5-9z" fill="currentColor"/></svg>
+                <b data-streak>{{ m.current_streak }}</b>d
+              </span>
+              <span class="week" title="Completed this week vs. weekly target">{{ m.this_week }}/{{ m.weekly_target }} this week</span>
+            </div>
+          </div>
+
+          <div class="dots" aria-label="Last 7 days">
+            {% for d in m.last_7 %}<span class="d {{ 'on' if d.done }} {{ 'today' if loop.last }}" title="{{ d.date.strftime('%a %b ') ~ d.date.day }}{{ ': done' if d.done else '' }}">{{ d.date.strftime('%a')[0] }}</span>{% endfor %}
+          </div>
+
+          <div class="habit-actions">
+            <button class="btn btn-small btn-coach" data-coach="{{ m.id }}">Coach me</button>
+            <a class="btn btn-small btn-ghost" href="{{ url_for('habit_detail', habit_id=m.id) }}">Details</a>
+          </div>
+        </div>
+        <div class="coach-inline" id="coach-{{ m.id }}" hidden></div>
+      </li>
+      {% else %}
+      <li class="empty">
+        <p><b>No habits yet.</b> Add one above. Pick something small enough to do on your busiest day.</p>
+      </li>
+      {% endfor %}
+    </ul>
+
+    {% if archived %}
+    <details class="archived">
+      <summary>Archived habits ({{ archived|length }})</summary>
+      <ul>
+        {% for h in archived %}
+        <li>
+          <span>{{ h.name }} <span class="cat cat-{{ h.category|lower }}">{{ h.category }}</span></span>
+          <form action="{{ url_for('archive_habit', habit_id=h.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-small btn-ghost">Restore</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  {# ---------- Sidebar ---------- #}
+  <aside class="side">
+    <section class="panel coach-panel">
+      <div class="panel-head">
+        <h2><span class="spark">&#10022;</span> Today's coaching</h2>
+        <form action="{{ url_for('refresh_brief') }}" method="post" data-refresh-brief>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-small btn-ghost" title="Generate a new brief">Refresh</button>
+        </form>
+      </div>
+      <div id="daily-brief">{{ coach_card(brief) }}</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Last 30 days</h2><span class="muted small">check-ins per day</span></div>
+      {% set peak = summary.activity_peak %}
+      <svg class="activity" viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Daily check-ins over the last 30 days">
+        {% for a in summary.activity %}
+          {% set h = (a.count / peak * 80) if a.count else 0 %}
+          <rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 84 - h }}" width="8" height="{{ h if h else 2 }}" rx="2"
+                class="{{ 'bar' if a.count else 'bar-empty' }} {{ 'bar-today' if loop.last }}">
+            <title>{{ a.date.strftime('%b ') ~ a.date.day }}: {{ a.count }} check-in{{ 's' if a.count != 1 }}</title>
+          </rect>
+        {% endfor %}
+      </svg>
+      <div class="axis"><span>{{ summary.activity[0].date.strftime('%b ') ~ summary.activity[0].date.day }}</span><span>Today</span></div>
+    </section>
+
+    {% if metrics %}
+    <section class="panel">
+      <div class="panel-head"><h2>Consistency by habit</h2><span class="muted small">last 30 days</span></div>
+      <ul class="bars">
+        {% for m in metrics|sort(attribute='rate_30d', reverse=true) %}
+        <li>
+          <span class="bars-label">{{ m.name }}</span>
+          <span class="bars-track"><span class="bars-fill" style="width: {{ m.rate_30d }}%"></span></span>
+          <span class="bars-val">{{ m.rate_30d }}%</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
